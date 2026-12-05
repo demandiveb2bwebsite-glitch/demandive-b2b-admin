@@ -18,7 +18,13 @@ import {
   serverTimestamp,
   limit,
 } from 'firebase/firestore'
-import { db } from './config.js'
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut as fbSignOut,
+  updateProfile,
+} from 'firebase/auth'
+import { db, secondaryAuth } from './config.js'
 
 /* ──────────────────────────────────────────────────────────── Site settings */
 
@@ -182,9 +188,57 @@ export const ROLE_LABELS = {
 }
 
 export async function listAdminUsers() {
-  const q = query(collection(db, 'adminUsers'), orderBy('createdAt', 'asc'))
-  const snap = await getDocs(q)
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  const snap = await getDocs(collection(db, 'adminUsers'))
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => {
+      const aTime = a.createdAt?.toMillis?.() ?? 0
+      const bTime = b.createdAt?.toMillis?.() ?? 0
+      return aTime - bTime
+    })
+}
+
+function generateTempPassword(length = 24) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*'
+  const bytes = new Uint32Array(length)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('')
+}
+
+/**
+ * Create a Firebase Authentication user for an invited admin without signing
+ * out the current super-admin session. If a password is provided, creates the
+ * account with that password so they can sign in immediately; otherwise uses a
+ * temporary password and sends a reset email. If the email already exists in
+ * Firebase Auth, returns { uid: null, existedInAuth: true } so a pending
+ * Firestore profile can be staged and linked on first sign-in.
+ */
+export async function inviteAuthUser(email, name = '', password = '') {
+  const hasCustomPassword = Boolean(password)
+  const initialPassword = hasCustomPassword ? password : generateTempPassword()
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, initialPassword)
+    if (name) {
+      await updateProfile(cred.user, { displayName: name }).catch(() => { })
+    }
+    let resetEmailSent = false
+    if (!hasCustomPassword) {
+      try {
+        await sendPasswordResetEmail(secondaryAuth, email)
+        resetEmailSent = true
+      } catch (resetErr) {
+        console.warn('Could not send password reset email:', resetErr)
+      }
+    }
+    return { uid: cred.user.uid, existedInAuth: false, resetEmailSent }
+  } catch (err) {
+    if (err?.code === 'auth/email-already-in-use') {
+      return { uid: null, existedInAuth: true, resetEmailSent: false }
+    }
+    throw err
+  } finally {
+    await fbSignOut(secondaryAuth).catch(() => { })
+  }
 }
 
 export async function getAdminUser(uid) {

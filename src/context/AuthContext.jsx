@@ -9,7 +9,12 @@ import {
   sendPasswordResetEmail,
 } from 'firebase/auth'
 import { auth } from '../firebase/config.js'
-import { getAdminUser } from '../firebase/services.js'
+import {
+  getAdminUser,
+  getAdminUserByEmail,
+  createAdminUser,
+  deleteAdminUser,
+} from '../firebase/services.js'
 
 const AuthContext = createContext(null)
 
@@ -31,7 +36,27 @@ export function AuthProvider({ children }) {
       }
       setUser(fbUser)
       try {
-        const adminProfile = await getAdminUser(fbUser.uid)
+        let adminProfile = await getAdminUser(fbUser.uid)
+        if (!adminProfile && fbUser.email) {
+          const normalizedEmail = fbUser.email.trim().toLowerCase()
+          const pending =
+            (await getAdminUserByEmail(normalizedEmail)) ||
+            (normalizedEmail !== fbUser.email ? await getAdminUserByEmail(fbUser.email) : null)
+
+          if (pending) {
+            const linkedProfile = {
+              email: pending.email || normalizedEmail,
+              name: pending.name || fbUser.displayName || '',
+              role: pending.role,
+              pending: false,
+            }
+            await createAdminUser(fbUser.uid, linkedProfile)
+            if (pending.id && pending.id !== fbUser.uid) {
+              await deleteAdminUser(pending.id).catch(() => {})
+            }
+            adminProfile = { id: fbUser.uid, ...linkedProfile }
+          }
+        }
         if (!adminProfile) {
           setProfileError(
             'This account exists but has no admin profile. Ask a super-admin to grant access.'

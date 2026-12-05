@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, UserPlus, ShieldCheck, Mail } from 'lucide-react'
+import { Plus, Trash2, UserPlus, ShieldCheck, Mail, Eye, EyeOff } from 'lucide-react'
 import toast from 'react-hot-toast'
 import PageHeader from '../components/ui/PageHeader.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
@@ -12,6 +12,7 @@ import {
   createAdminUser,
   updateAdminUser,
   deleteAdminUser,
+  inviteAuthUser,
   ADMIN_ROLES,
   ROLE_LABELS,
 } from '../firebase/services.js'
@@ -36,9 +37,11 @@ export default function AdminUsers() {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [form, setForm] = useState({
     email: '',
     name: '',
+    password: '',
     role: ADMIN_ROLES.EDITOR,
   })
   const [deleteUid, setDeleteUid] = useState(null)
@@ -62,15 +65,22 @@ export default function AdminUsers() {
   }, [allowed])
 
   function openNew() {
-    setForm({ email: '', name: '', role: ADMIN_ROLES.EDITOR })
+    setForm({ email: '', name: '', password: '', role: ADMIN_ROLES.EDITOR })
+    setShowPassword(false)
     setModalOpen(true)
   }
 
   async function invite(e) {
     e.preventDefault()
     const email = form.email.trim().toLowerCase()
+    const name = form.name.trim()
+    const password = form.password
     if (!email || !email.includes('@')) {
       toast.error('Enter a valid email')
+      return
+    }
+    if (!password || password.length < 6) {
+      toast.error('Password must be at least 6 characters')
       return
     }
     setSaving(true)
@@ -82,21 +92,42 @@ export default function AdminUsers() {
         setSaving(false)
         return
       }
-      // Stage profile by email (no uid yet — first sign-in via Firebase Auth
-      // password reset will create uid; admin should then link manually or
-      // we use email as docId as a placeholder).
-      await createAdminUser(`pending_${email.replace(/[^a-z0-9]/g, '_')}`, {
-        email,
-        name: form.name.trim(),
-        role: form.role,
-        pending: true,
-      })
-      toast.success('Invitation staged. Ask the user to sign in via password reset.')
+
+      // Create the user in Firebase Authentication using the secondary Auth
+      // instance so the current Super Admin remains signed in.
+      const authResult = await inviteAuthUser(email, name, password)
+
+      if (authResult.uid) {
+        await createAdminUser(authResult.uid, {
+          email,
+          name,
+          role: form.role,
+          pending: false,
+        })
+        toast.success('Admin added to Firebase Auth & panel. They can now sign in with this email and password.')
+      } else {
+        // Email already exists in Firebase Auth (e.g. added from Firebase Console);
+        // stage the profile so AuthContext links it to their UID on sign-in.
+        await createAdminUser(`pending_${email.replace(/[^a-z0-9]/g, '_')}`, {
+          email,
+          name,
+          role: form.role,
+          pending: true,
+        })
+        toast.success('Admin profile staged. They can sign in with their existing Firebase password.')
+      }
+
       setModalOpen(false)
       load()
     } catch (err) {
       console.error(err)
-      toast.error('Could not invite user')
+      if (err?.code === 'auth/invalid-email') {
+        toast.error('Invalid email address')
+      } else if (err?.code === 'auth/weak-password') {
+        toast.error('Password is too weak (minimum 6 characters)')
+      } else {
+        toast.error('Could not invite user')
+      }
     } finally {
       setSaving(false)
     }
@@ -301,7 +332,7 @@ export default function AdminUsers() {
               required
             />
             <p className="mt-1 text-xs text-ink-500">
-              They will need to be added as a Firebase Auth user separately.
+              Creates their Firebase Auth login (or links an existing Auth account on sign-in).
             </p>
           </div>
           <div>
@@ -312,6 +343,32 @@ export default function AdminUsers() {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="Full name"
             />
+          </div>
+          <div>
+            <label className="label">Password</label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                className="input pr-10"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="At least 6 characters"
+                autoComplete="new-password"
+                minLength={6}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink-400 hover:text-ink-700"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-ink-500">
+              Minimum 6 characters. They can log in immediately with this email and password.
+            </p>
           </div>
           <div>
             <label className="label">Role</label>
