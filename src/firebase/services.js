@@ -25,6 +25,7 @@ import { db } from './config.js'
 export const defaultSiteSettings = {
   theme: 'green',
   features: {
+    showPayForPerformance: true,
     showTestimonials: true,
     showCaseStudies: true,
     showStats: true,

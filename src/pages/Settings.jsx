@@ -27,6 +27,11 @@ const FEATURES = [
     description: 'Show or hide the testimonials block site-wide.',
   },
   {
+    key: 'showPayForPerformance',
+    label: 'Pay for Performance page',
+    description: 'Toggles the /pay-for-performance page and navigation entry.',
+  },
+  {
     key: 'showCaseStudies',
     label: 'Case studies',
     description: 'Toggles the /case-studies route and homepage section.',

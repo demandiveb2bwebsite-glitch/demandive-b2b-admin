@@ -103,12 +103,13 @@ export default function AdminUsers() {
   }
 
   async function changeRole(user, role) {
-    if (user.uid === currentUser?.uid) {
+    const userId = user.id || user.uid
+    if (userId === currentUser?.uid || user.uid === currentUser?.uid) {
       toast.error('You cannot change your own role')
       return
     }
     try {
-      await updateAdminUser(user.uid, { role })
+      await updateAdminUser(userId, { role })
       toast.success('Role updated')
       load()
     } catch (err) {
@@ -119,7 +120,7 @@ export default function AdminUsers() {
 
   async function confirmDelete() {
     if (!deleteUid) return
-    if (deleteUid === currentUser?.uid) {
+    if (deleteUid === currentUser?.uid || deleteTarget?.uid === currentUser?.uid) {
       toast.error('You cannot remove yourself')
       setDeleteUid(null)
       return
@@ -136,7 +137,7 @@ export default function AdminUsers() {
   }
 
   const deleteTarget = useMemo(
-    () => users.find((u) => u.uid === deleteUid),
+    () => users.find((u) => (u.id || u.uid) === deleteUid),
     [users, deleteUid]
   )
 
@@ -200,9 +201,10 @@ export default function AdminUsers() {
         ) : (
           <div className="divide-y divide-line">
             {users.map((u) => {
-              const isSelf = u.uid === currentUser?.uid
+              const userId = u.id || u.uid
+              const isSelf = userId === currentUser?.uid || u.uid === currentUser?.uid
               return (
-                <div key={u.uid} className="grid grid-cols-12 items-center gap-4 px-5 py-4">
+                <div key={userId} className="grid grid-cols-12 items-center gap-4 px-5 py-4">
                   <div className="col-span-5 min-w-0">
                     <div className="flex items-center gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-canvas-100 text-sm font-medium text-ink-700">
@@ -248,7 +250,8 @@ export default function AdminUsers() {
                   </div>
                   <div className="col-span-3 flex justify-end">
                     <button
-                      onClick={() => setDeleteUid(u.uid)}
+                      type="button"
+                      onClick={() => setDeleteUid(userId)}
                       disabled={isSelf}
                       className="rounded-md p-2 text-ink-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-500"
                       title={isSelf ? 'Cannot remove yourself' : 'Remove'}
@@ -344,7 +347,7 @@ export default function AdminUsers() {
         onClose={() => setDeleteUid(null)}
         onConfirm={confirmDelete}
         title="Remove admin?"
-        description={
+        message={
           deleteTarget
             ? `${deleteTarget.name || deleteTarget.email} will lose access to this panel. Their Firebase Auth account is not deleted.`
             : ''
